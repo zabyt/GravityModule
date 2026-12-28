@@ -1,0 +1,19 @@
+# Gradle and build output
+.gradle/
+**/build/
+.kotlin/
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+
+# Local machine configuration
+local.properties
+
+# Captured device hierarchy diagnostics
+GravityModule/gravity-off-*.xml
+
+# OS/editor files
+.DS_Store
+Thumbs.db
+*.swp
