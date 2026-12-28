@@ -5,6 +5,8 @@
 		android:protectionLevel="signature" />
 	<uses-permission android:name="dev.dancingroot.gravity.permission.TOGGLE" />
 	<queries>
+		<package android:name="org.matrix.vector.manager" />
+		<package android:name="org.lsposed.manager" />
 		<package android:name="com.android.launcher" />
 		<package android:name="com.android.launcher3" />
 		<package android:name="com.oplus.launcher" />

@@ -118,7 +118,9 @@ private class GravityController(
 			}
 			context.sendBroadcast(Intent(GravityContract.ACTION_STATE)
 				.setPackage(GravityContract.MODULE_PACKAGE)
-				.putExtra(GravityContract.EXTRA_ENABLED, Controller.wanted))
+				.putExtra(GravityContract.EXTRA_ENABLED, Controller.wanted)
+				.putExtra(GravityContract.EXTRA_HOOK_RESPONDED, true)
+				.putExtra(GravityContract.EXTRA_REQUEST_ID, intent.getLongExtra(GravityContract.EXTRA_REQUEST_ID, 0L)))
 			module.log(Log.INFO, GravityContract.TAG, "Gravity state reported enabled=${Controller.wanted}")
 		}
 	}
