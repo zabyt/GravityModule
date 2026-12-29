@@ -13,20 +13,27 @@ import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModule
 
 class LauncherHook(private val module: XposedModule, private val loader: ClassLoader) {
+	private var attachScheduled = false
+
 	fun install() {
-		if (installed) return
-		installed = true
 		runCatching {
-		val launcherClass = loader.loadClass("com.android.launcher.Launcher")
-			hook(launcherClass.getDeclaredMethod("onResume"), "onResume") { Controller.resume(it, module) }
+			val launcherClass = loader.loadClass("com.android.launcher.Launcher")
+			hook(launcherClass.getDeclaredMethod("onResume"), "onResume") {
+				LauncherQueryResponder.install(it, module)
+				Controller.resume(it, module)
+			}
 			hook(launcherClass.getDeclaredMethod("onPause"), "onPause") { Controller.pause(it) }
 			hook(launcherClass.getDeclaredMethod("onDestroy"), "onDestroy") { Controller.destroy(it) }
-			Handler(Looper.getMainLooper()).postDelayed({ Controller.attachCurrent(module) }, 1500L)
+			if (!attachScheduled) {
+				attachScheduled = true
+				Handler(Looper.getMainLooper()).postDelayed({ Controller.attachCurrent(module) }, 1500L)
+			}
 			module.log(Log.INFO, GravityContract.TAG, "Launcher lifecycle hooks installed")
 		}.onFailure { module.log(Log.ERROR, GravityContract.TAG, "Launcher hook failed", it) }
 	}
 
 	private fun hook(method: Method, name: String, after: (Activity) -> Unit) {
+		if (name in installedHooks) return
 		module.hook(method)
 			.setId("gravity-launcher-$name")
 			.setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
@@ -35,9 +42,38 @@ class LauncherHook(private val module: XposedModule, private val loader: ClassLo
 				(chain.thisObject as? Activity)?.let(after)
 				result
 			}
+		installedHooks.add(name)
 	}
 
-	private companion object { var installed = false }
+	private companion object { val installedHooks = mutableSetOf<String>() }
+}
+
+private object LauncherQueryResponder {
+	private var registered = false
+
+	@Synchronized
+	fun install(activity: Activity, module: XposedModule) {
+		if (registered) return
+		val receiver = object : BroadcastReceiver() {
+			override fun onReceive(context: Context, intent: Intent) {
+				if (intent.action != GravityContract.ACTION_QUERY ||
+					!GravityContract.isAuthorizedModuleSender(sentFromPackage)) return
+				GravityContract.sendStateToModule(
+					context,
+					Controller.wanted,
+					intent.getLongExtra(GravityContract.EXTRA_REQUEST_ID, 0L),
+				)
+				module.log(Log.INFO, GravityContract.TAG, "Launcher hook check answered")
+			}
+		}
+		activity.applicationContext.registerReceiver(
+			receiver,
+			IntentFilter(GravityContract.ACTION_QUERY),
+			Context.RECEIVER_EXPORTED,
+		)
+		registered = true
+		module.log(Log.INFO, GravityContract.TAG, "Launcher query responder registered")
+	}
 }
 
 private object Controller {
@@ -58,7 +94,7 @@ private object Controller {
 			return
 		}
 		if (active?.activity !== activity) {
-			active?.close()
+			active?.close(resetWanted = false)
 			active = GravityController(activity, module, root, workspace)
 		}
 		module.log(Log.INFO, GravityContract.TAG, "Launcher home resumed: ${activity.javaClass.name}")
@@ -66,7 +102,11 @@ private object Controller {
 	}
 	fun pause(activity: Activity) { if (active?.activity === activity) active?.pause() }
 	fun destroy(activity: Activity) {
-		if (active?.activity === activity) { active?.close(); active = null }
+		if (active?.activity === activity) {
+			val preserveWanted = GravityContract.shouldPreserveGravityState(activity.isChangingConfigurations)
+			active?.close(resetWanted = !preserveWanted)
+			active = null
+		}
 	}
 
 	// Covers a launcher that was already open when the module loaded.
@@ -100,45 +140,51 @@ private class GravityController(
 	private var neutralY: Float? = null
 	private var loggedFirstSensorEvent = false
 
-	private val receiver = object : BroadcastReceiver() {
+	private val controlReceiver = object : BroadcastReceiver() {
 		override fun onReceive(context: Context, intent: Intent) {
-			module.log(Log.INFO, GravityContract.TAG, "Control broadcast received action=${intent.action} sender=$sentFromPackage")
-			if (Build.VERSION.SDK_INT >= 34 && sentFromPackage != null &&
-				sentFromPackage != "com.android.systemui" && sentFromPackage != GravityContract.MODULE_PACKAGE) {
-				module.log(Log.WARN, GravityContract.TAG, "Rejected sender $sentFromPackage")
+			if (!GravityContract.isAuthorizedControlSender(sentFromPackage)) {
+				module.log(Log.WARN, GravityContract.TAG, "Rejected control sender $sentFromPackage")
 				return
 			}
-			when (intent.action) {
-				GravityContract.ACTION_TOGGLE -> {
-					Controller.wanted = !Controller.wanted
-					update()
-				}
-				GravityContract.ACTION_QUERY -> Unit
-				else -> return
-			}
-			context.sendBroadcast(Intent(GravityContract.ACTION_STATE)
-				.setPackage(GravityContract.MODULE_PACKAGE)
-				.putExtra(GravityContract.EXTRA_ENABLED, Controller.wanted)
-				.putExtra(GravityContract.EXTRA_HOOK_RESPONDED, true)
-				.putExtra(GravityContract.EXTRA_REQUEST_ID, intent.getLongExtra(GravityContract.EXTRA_REQUEST_ID, 0L)))
-			module.log(Log.INFO, GravityContract.TAG, "Gravity state reported enabled=${Controller.wanted}")
+			module.log(Log.INFO, GravityContract.TAG,
+				"Control request action=${intent.action} sender=$sentFromPackage requestId=${intent.getLongExtra(GravityContract.EXTRA_REQUEST_ID, 0L)} wanted=${Controller.wanted}")
+			handleControl(context, intent)
 		}
 	}
 
 	init {
-		val filter = IntentFilter(GravityContract.ACTION_TOGGLE).apply { addAction(GravityContract.ACTION_QUERY) }
-		activity.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+		val controlFilter = IntentFilter(GravityContract.ACTION_TOGGLE).apply {
+			addAction(GravityContract.ACTION_SYSTEM_UI_TOGGLE)
+		}
+		activity.registerReceiver(controlReceiver, controlFilter, Context.RECEIVER_EXPORTED)
 		module.log(Log.INFO, GravityContract.TAG, "Launcher control receiver registered")
+	}
+
+	private fun handleControl(context: Context, intent: Intent) {
+		when (intent.action) {
+			GravityContract.ACTION_TOGGLE, GravityContract.ACTION_SYSTEM_UI_TOGGLE -> {
+				Controller.wanted = !Controller.wanted
+				update()
+			}
+			else -> return
+		}
+		GravityContract.sendStateToModule(context, Controller.wanted,
+			intent.getLongExtra(GravityContract.EXTRA_REQUEST_ID, 0L))
+		module.log(Log.INFO, GravityContract.TAG, "Gravity state reported enabled=${Controller.wanted}")
 	}
 
 	fun resume() { resumed = true; update() }
 	fun pause() { resumed = false; update() }
-	fun close() {
+	fun close(resetWanted: Boolean) {
 		resumed = false
-		Controller.wanted = false
+		val wasWanted = Controller.wanted
+		if (resetWanted) Controller.wanted = false
 		update()
 		engine.restore()
-		runCatching { activity.unregisterReceiver(receiver) }
+		if (resetWanted && wasWanted) {
+			GravityContract.sendStateToModule(activity.applicationContext, false, 0L)
+		}
+		runCatching { activity.unregisterReceiver(controlReceiver) }
 	}
 
 	private fun update() {

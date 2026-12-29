@@ -9,8 +9,6 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.animation.ArgbEvaluator
-import android.animation.ValueAnimator
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -27,14 +25,14 @@ import kotlin.math.roundToInt
 class MainActivity : Activity() {
 	private var enabled = false
 	private var launcherHookResponded = false
+	private var launcherHookCheckTimedOut = false
 	private var activeCheckId = 0L
 	private var nextCheckId = 0L
 	private val handler = Handler(Looper.getMainLooper())
 	private var checkTimeout: Runnable? = null
 	private lateinit var statusTitle: TextView
 	private lateinit var statusDetail: TextView
-	private lateinit var toggleButton: Button
-	private lateinit var gravityIndicator: View
+	private lateinit var statusIndicator: TextView
 	private lateinit var checkButton: Button
 	private lateinit var managerRow: LinearLayout
 	private lateinit var managerTitle: TextView
@@ -47,11 +45,12 @@ class MainActivity : Activity() {
 	private val stateReceiver = object : BroadcastReceiver() {
 		override fun onReceive(context: Context, intent: Intent) {
 			if (intent.action != GravityContract.ACTION_STATE ||
+				!GravityContract.isAuthorizedLauncherSender(sentFromPackage) ||
 				!intent.getBooleanExtra(GravityContract.EXTRA_HOOK_RESPONDED, false)) return
 			val requestId = intent.getLongExtra(GravityContract.EXTRA_REQUEST_ID, 0L)
 			enabled = intent.getBooleanExtra(GravityContract.EXTRA_ENABLED, false)
 			updateStatus()
-			if (requestId == 0L || requestId != activeCheckId) return
+			if (!GravityContract.isMatchingRequest(activeCheckId, requestId)) return
 			launcherHookResponded = true
 			checkTimeout?.let(handler::removeCallbacks)
 			checkTimeout = null
@@ -102,12 +101,13 @@ class MainActivity : Activity() {
 			gravity = Gravity.CENTER_VERTICAL
 			orientation = LinearLayout.HORIZONTAL
 		}
-		statusHeader.addView(TextView(this).apply {
+		statusIndicator = TextView(this).apply {
 			text = "●"
 			textSize = 14f
 			setTextColor(Color.rgb(134, 232, 173))
 			setPadding(0, 0, dp(9), 0)
-		})
+		}
+		statusHeader.addView(statusIndicator)
 		statusTitle = TextView(this).apply {
 			textSize = 20f
 			setTypeface(typeface, Typeface.BOLD)
@@ -122,37 +122,9 @@ class MainActivity : Activity() {
 		statusCard.addView(statusDetail)
 		page.addView(statusCard, matchWrap().apply { bottomMargin = dp(14) })
 
-		val activationRow = LinearLayout(this).apply {
-			orientation = LinearLayout.HORIZONTAL
-			gravity = Gravity.CENTER_VERTICAL
-			setPadding(dp(14), dp(6), dp(8), dp(6))
-			background = rounded(Color.rgb(34, 38, 57), dp(17))
-		}
-		gravityIndicator = View(this).apply {
-			background = rounded(Color.rgb(220, 75, 88), dp(20))
-			contentDescription = "Gravity disabled"
-			setLayerType(View.LAYER_TYPE_SOFTWARE, null)
-		}
-		activationRow.addView(gravityIndicator, LinearLayout.LayoutParams(dp(20), dp(20)).apply {
-			marginEnd = dp(12)
-		})
-		toggleButton = Button(this).apply {
-			textSize = 14f
-			setTypeface(typeface, Typeface.BOLD)
-			setTextColor(Color.WHITE)
-			isAllCaps = false
-			stateListAnimator = null
-			setPadding(dp(8), 0, dp(8), 0)
-			setOnClickListener { toggleGravity() }
-		}
-		activationRow.addView(toggleButton, LinearLayout.LayoutParams(0, dp(52), 1f))
-		page.addView(activationRow, matchWrap().apply { bottomMargin = dp(10) })
-		page.addView(TextView(this).apply {
-			text = "Quick toggle: press and hold the battery icon at the top-right of the status bar for about 0.7 seconds. Keep your finger still; a short tap will not toggle gravity."
-			textSize = 13f
-			setTextColor(Color.rgb(177, 182, 203))
-			setPadding(dp(4), dp(2), dp(4), dp(18))
-		}, matchWrap())
+		page.addView(infoCard("QUICK TOGGLE", "Use the battery icon",
+			"Press and hold the battery icon at the top-right of the status bar for about 650 ms. Keep your finger still; a short tap will not toggle gravity. Repeat the long press to turn gravity off."),
+			matchWrap().apply { bottomMargin = dp(18) })
 
 		val checkHeader = LinearLayout(this).apply {
 			orientation = LinearLayout.HORIZONTAL
@@ -227,16 +199,17 @@ class MainActivity : Activity() {
 	override fun onStop() {
 		checkTimeout?.let(handler::removeCallbacks)
 		checkTimeout = null
+		activeCheckId = 0L
 		unregisterReceiver(stateReceiver)
 		super.onStop()
 	}
 
 	private fun runSetupCheck() {
 		launcherHookResponded = false
+		launcherHookCheckTimedOut = false
 		updateHookCheck()
 		refreshPackageChecks()
-		nextCheckId = maxOf(System.nanoTime(), nextCheckId + 1L)
-		activeCheckId = nextCheckId
+		activeCheckId = nextRequestId()
 		GravityContract.sendToLauncher(this, GravityContract.ACTION_QUERY, activeCheckId)
 		checkButton.isEnabled = false
 		checkButton.text = "CHECKING"
@@ -246,6 +219,7 @@ class MainActivity : Activity() {
 			checkButton.isEnabled = true
 			checkButton.text = "CHECK AGAIN"
 			activeCheckId = 0L
+			launcherHookCheckTimedOut = true
 			updateHookCheck()
 		}
 		handler.postDelayed(checkTimeout!!, 5000L)
@@ -282,9 +256,13 @@ class MainActivity : Activity() {
 			hookTitle.text = "Launcher hook responded"
 			hookDetail.text = "The live launcher module answered the check."
 			setCheckColor(hookTitle, true)
+		} else if (launcherHookCheckTimedOut) {
+			hookTitle.text = "Launcher did not respond"
+			hookDetail.text = "Check that GravityModule is enabled for the launcher in Vector / LSPosed, then restart the launcher and try again."
+			setCheckColor(hookTitle, false)
 		} else {
-			hookTitle.text = "Launcher hook not confirmed"
-			hookDetail.text = "Enable GravityModule for the launcher in Vector / LSPosed and restart it."
+			hookTitle.text = "Launcher hook check pending"
+			hookDetail.text = "Waiting for a response from the launcher."
 			setCheckColor(hookTitle, false)
 		}
 	}
@@ -313,35 +291,17 @@ class MainActivity : Activity() {
 		else Toast.makeText(this, "Could not open ${appLabel(packageName)}.", Toast.LENGTH_SHORT).show()
 	}
 
-	private fun toggleGravity() {
-		toggleButton.isEnabled = false
-		GravityContract.sendToLauncher(this, GravityContract.ACTION_TOGGLE)
-		toggleButton.postDelayed({ toggleButton.isEnabled = true }, 700L)
+	private fun nextRequestId(): Long {
+		nextCheckId = maxOf(System.nanoTime(), nextCheckId + 1L)
+		return nextCheckId
 	}
 
 	private fun updateStatus() {
 		if (!::statusTitle.isInitialized) return
 		statusTitle.text = if (enabled) "Gravity is active" else "Gravity is ready"
 		statusTitle.setTextColor(if (enabled) Color.rgb(143, 239, 177) else Color.rgb(238, 239, 250))
-		statusDetail.text = if (enabled) "Tilt to move workspace items. Dock apps return when gravity is disabled." else "Run the setup check before enabling to confirm the launcher hook is responding."
-		toggleButton.text = if (enabled) "DEACTIVATE GRAVITY" else "ACTIVATE GRAVITY"
-		toggleButton.background = rounded(Color.rgb(105, 91, 238), dp(14))
-		if (::gravityIndicator.isInitialized) {
-			val from = if (gravityIndicator.contentDescription == "Gravity enabled") Color.rgb(77, 201, 135) else Color.rgb(220, 75, 88)
-			val to = if (enabled) Color.rgb(77, 201, 135) else Color.rgb(220, 75, 88)
-			gravityIndicator.contentDescription = if (enabled) "Gravity enabled" else "Gravity disabled"
-			ValueAnimator.ofObject(ArgbEvaluator(), from, to).apply {
-				duration = 320L
-				addUpdateListener { gravityIndicator.background = rounded(it.animatedValue as Int, dp(20)) }
-				start()
-			}
-			gravityIndicator.animate().cancel()
-			gravityIndicator.scaleX = 1f
-			gravityIndicator.scaleY = 1f
-			gravityIndicator.animate().scaleX(1.2f).scaleY(1.2f).setDuration(160L).withEndAction {
-				gravityIndicator.animate().scaleX(1f).scaleY(1f).setDuration(180L).start()
-			}.start()
-		}
+		statusDetail.text = if (enabled) "Tilt to move workspace items. Long-press the battery icon again to turn gravity off." else "Long-press the battery icon to activate gravity after confirming the launcher hook below."
+		statusIndicator.setTextColor(if (enabled) Color.rgb(134, 232, 173) else Color.rgb(220, 75, 88))
 	}
 
 	private fun animateEntrance(container: ViewGroup) {

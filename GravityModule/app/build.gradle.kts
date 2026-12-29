@@ -8,10 +8,10 @@ android {
 
 	defaultConfig {
 		applicationId = "dev.dancingroot.gravity"
-		minSdk = 29
+		minSdk = 34
 		targetSdk = 35
-		versionCode = 1
-		versionName = "0.1.0"
+		versionCode = 2
+		versionName = "0.0.3-beta"
 	}
 
 	buildFeatures { buildConfig = true }
@@ -29,6 +29,7 @@ kotlin {
 
 dependencies {
 	compileOnly("io.github.libxposed:api:102.0.0")
+	testImplementation("junit:junit:4.13.2")
 }
 
 // LibXposed discovers the entry point from src/main/resources/META-INF/xposed/java_init.list.

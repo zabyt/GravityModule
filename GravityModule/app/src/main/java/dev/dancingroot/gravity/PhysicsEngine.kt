@@ -1,7 +1,6 @@
 package dev.dancingroot.gravity
 
 import android.appwidget.AppWidgetHostView
-import android.content.res.ColorStateList
 import android.graphics.RectF
 import android.util.Log
 import android.view.Choreographer
@@ -14,6 +13,8 @@ import kotlin.math.max
 import kotlin.math.min
 
 class PhysicsEngine(private val root: ViewGroup, private val workspaceId: Int) {
+	private data class ClipState(val clipChildren: Boolean, val clipToPadding: Boolean, val clipToOutline: Boolean)
+
 	private class Body(val view: View, val x: Float, val y: Float, val box: RectF) {
 		val baseX = view.translationX
 		val baseY = view.translationY
@@ -27,10 +28,12 @@ class PhysicsEngine(private val root: ViewGroup, private val workspaceId: Int) {
 	}
 
 	private val bodies = LinkedHashMap<View, Body>()
-	private val labels = HashMap<TextView, ColorStateList>()
-	private val unclipped = HashMap<ViewGroup, Boolean>()
+	private val unclipped = HashMap<ViewGroup, ClipState>()
 	private val dockVisibility = HashMap<View, Int>()
 	private var lastLoggedBodyCount = -1
+	private var lastLoggedPage: ViewGroup? = null
+	private var lastLoggedItemCount = -1
+	private var hasLoggedMissingPage = false
 	private var gx = 0f
 	private var gy = 0f
 	private var last = 0L
@@ -80,12 +83,17 @@ class PhysicsEngine(private val root: ViewGroup, private val workspaceId: Int) {
 		pause()
 		bodies.values.forEach { reset(it) }
 		bodies.clear()
-		labels.forEach { (view, colors) -> view.setTextColor(colors) }
-		labels.clear()
-		unclipped.forEach { (view, clip) -> view.clipChildren = clip }
+		unclipped.forEach { (view, clip) ->
+			view.clipChildren = clip.clipChildren
+			view.clipToPadding = clip.clipToPadding
+			view.clipToOutline = clip.clipToOutline
+		}
 		unclipped.clear()
 		dockVisibility.forEach { (view, visibility) -> view.visibility = visibility }
 		dockVisibility.clear()
+		lastLoggedPage = null
+		lastLoggedItemCount = -1
+		hasLoggedMissingPage = false
 	}
 
 	private fun reset(b: Body) {
@@ -99,17 +107,38 @@ class PhysicsEngine(private val root: ViewGroup, private val workspaceId: Int) {
 		val workspace = root.findViewById<ViewGroup>(workspaceId) ?: return emptyList()
 		val origin = IntArray(2).also { root.getLocationOnScreen(it) }
 		val at = IntArray(2)
+		val centerX = origin[0] + root.width / 2f
+		var currentPage: ViewGroup? = null
+		var currentDistance = Float.POSITIVE_INFINITY
 		for (i in 0 until workspace.childCount) {
 			val page = workspace.getChildAt(i) as? ViewGroup ?: continue
+			if (!page.isShown || page.width <= 0 || page.height <= 0) continue
 			page.getLocationOnScreen(at)
-			if (!page.isShown || abs(at[0] - origin[0]) > root.width * 0.02f) continue
-			val found = ArrayList<View>()
-			collectItems(page, found)
-			Log.i(GravityContract.TAG, "Workspace page ${page.javaClass.name}: ${found.size} physics items")
-			return found
+			val distance = abs(at[0] + page.width / 2f - centerX)
+			if (distance < currentDistance) {
+				currentPage = page
+				currentDistance = distance
+			}
 		}
-		Log.w(GravityContract.TAG, "No settled workspace page found among ${workspace.childCount} pages")
-		return emptyList()
+		val page = currentPage
+		if (page == null) {
+			if (!hasLoggedMissingPage) {
+				Log.w(GravityContract.TAG, "No visible workspace page found among ${workspace.childCount} pages")
+				hasLoggedMissingPage = true
+			}
+			lastLoggedPage = null
+			lastLoggedItemCount = -1
+			return emptyList()
+		}
+		hasLoggedMissingPage = false
+		val found = ArrayList<View>()
+		collectItems(page, found)
+		if (page !== lastLoggedPage || found.size != lastLoggedItemCount) {
+			Log.i(GravityContract.TAG, "Workspace page ${page.javaClass.name}: ${found.size} physics items")
+			lastLoggedPage = page
+			lastLoggedItemCount = found.size
+		}
+		return found
 	}
 
 	private fun collectItems(group: ViewGroup, out: MutableList<View>) {
@@ -142,25 +171,9 @@ class PhysicsEngine(private val root: ViewGroup, private val workspaceId: Int) {
 			Log.w(GravityContract.TAG, "Dock view not found; app icons were not hidden")
 			return
 		}
-		val apps = ArrayList<View>()
-		collectDockApps(dock, apps)
-		apps.forEach { view ->
-			if (!dockVisibility.containsKey(view)) dockVisibility[view] = view.visibility
-			view.visibility = View.GONE
-		}
-		Log.i(GravityContract.TAG, "Hid ${apps.size} dock app views")
-	}
-
-	private fun collectDockApps(group: ViewGroup, out: MutableList<View>) {
-		for (index in 0 until group.childCount) {
-			val child = group.getChildAt(index)
-			if (!child.isShown) continue
-			if (child is ViewGroup) {
-				collectDockApps(child, out)
-			} else if ((child.isClickable || child.isFocusable) && child.contentDescription != null) {
-				out.add(child)
-			}
-		}
+		if (dock !in dockVisibility) dockVisibility[dock] = dock.visibility
+		dock.visibility = View.GONE
+		Log.i(GravityContract.TAG, "Hid launcher dock container ${dock.javaClass.name}")
 	}
 
 	private fun sync() {
@@ -173,7 +186,6 @@ class PhysicsEngine(private val root: ViewGroup, private val workspaceId: Int) {
 		for (view in current) {
 			if (view in bodies) continue
 			unclip(view)
-			hideLabels(view)
 			val origin = IntArray(2).also { root.getLocationOnScreen(it) }
 			val at = IntArray(2).also { view.getLocationOnScreen(it) }
 			bodies[view] = Body(view, at[0] - origin[0] - view.translationX, at[1] - origin[1] - view.translationY, bounds(view))
@@ -198,28 +210,22 @@ class PhysicsEngine(private val root: ViewGroup, private val workspaceId: Int) {
 	}
 
 	private fun unclip(view: View) {
-		if (view is ViewGroup) {
-			if (view !in unclipped) unclipped[view] = view.clipChildren
-			view.clipChildren = false
-		}
+		if (view is ViewGroup) disableClipping(view)
 		var parent = view.parent as? ViewGroup
 		while (parent != null) {
-			if (parent !in unclipped) unclipped[parent] = parent.clipChildren
-			parent.clipChildren = false
+			disableClipping(parent)
 			if (parent === root) break
 			parent = parent.parent as? ViewGroup
 		}
 	}
 
-	// Transparent text keeps icons that draw their own label visible.
-	private fun hideLabels(view: View) {
-		if (view is AppWidgetHostView) return
-		if (view is TextView) {
-			if (view !in labels) labels[view] = view.textColors
-			view.setTextColor(0)
-		} else if (view is ViewGroup) {
-			for (i in 0 until view.childCount) hideLabels(view.getChildAt(i))
+	private fun disableClipping(group: ViewGroup) {
+		if (group !in unclipped) {
+			unclipped[group] = ClipState(group.clipChildren, group.clipToPadding, group.clipToOutline)
 		}
+		group.clipChildren = false
+		group.clipToPadding = false
+		group.clipToOutline = false
 	}
 
 	private fun step(dt: Float) {
@@ -238,7 +244,9 @@ class PhysicsEngine(private val root: ViewGroup, private val workspaceId: Int) {
 		for (b in list) {
 			b.view.translationX = b.baseX + b.dx
 			b.view.translationY = b.baseY + b.dy
-			b.view.rotation = b.baseRotation + (b.vx * 0.01f).coerceIn(-8f, 8f)
+			val providerClass = (b.view as? AppWidgetHostView)?.appWidgetInfo?.provider?.className
+			val rotation = if (WidgetPolicy.shouldRotate(providerClass)) (b.vx * 0.01f).coerceIn(-8f, 8f) else 0f
+			b.view.rotation = b.baseRotation + rotation
 		}
 	}
 
