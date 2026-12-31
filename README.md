@@ -5,11 +5,11 @@ GravityModule is an experimental Android launcher module that adds gravity-like 
 > [!WARNING]
 > **Early beta — very buggy and experimental.** Some widgets do not work correctly and may disappear. This has not been tested on all phones running ColorOS 17, and behavior may vary between launcher versions and devices. Keep a backup of your home-screen layout and do not rely on this module for stable daily use.
 
-## v0.0.3 beta
+## v0.0.4 beta
 
 This is a prerelease for testing, not a stable release. Expect visual glitches, widget incompatibilities, and other bugs. Please include your device model, ColorOS version, launcher version, and steps to reproduce when reporting a problem.
 
-See the [v0.0.3 beta patch notes](https://github.com/zabyt/GravityModule/releases/tag/v0.0.3-beta) for changes in this release.
+See the [v0.0.4 beta patch notes](https://github.com/zabyt/GravityModule/releases/tag/v0.0.4-beta) for changes in this release.
 
 ## Requirements
 
@@ -21,7 +21,7 @@ The module has **not** been tested across all ColorOS 17 phones. Other Android v
 
 ## Install
 
-1. Download the APK from the [v0.0.3 beta prerelease](https://github.com/zabyt/GravityModule/releases/tag/v0.0.3-beta).
+1. Download the APK from the [v0.0.4 beta prerelease](https://github.com/zabyt/GravityModule/releases/tag/v0.0.4-beta).
 2. Install the APK.
 3. Enable GravityModule in your Xposed-compatible framework for both `com.android.launcher` and `com.android.systemui`.
 4. Restart the launcher and System UI, or reboot the device.

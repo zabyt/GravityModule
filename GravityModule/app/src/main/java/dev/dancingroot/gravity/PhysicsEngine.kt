@@ -28,6 +28,12 @@ class PhysicsEngine(private val root: ViewGroup, private val workspaceId: Int) {
 	}
 
 	private val bodies = LinkedHashMap<View, Body>()
+	private val itemBuffer = ArrayList<View>()
+	private val currentItems = HashSet<View>()
+	private val bodyBuffer = ArrayList<Body>()
+	private val rootLocation = IntArray(2)
+	private val pageLocation = IntArray(2)
+	private val viewLocation = IntArray(2)
 	private val unclipped = HashMap<ViewGroup, ClipState>()
 	private val dockVisibility = HashMap<View, Int>()
 	private var lastLoggedBodyCount = -1
@@ -83,6 +89,9 @@ class PhysicsEngine(private val root: ViewGroup, private val workspaceId: Int) {
 		pause()
 		bodies.values.forEach { reset(it) }
 		bodies.clear()
+		itemBuffer.clear()
+		currentItems.clear()
+		bodyBuffer.clear()
 		unclipped.forEach { (view, clip) ->
 			view.clipChildren = clip.clipChildren
 			view.clipToPadding = clip.clipToPadding
@@ -104,17 +113,17 @@ class PhysicsEngine(private val root: ViewGroup, private val workspaceId: Int) {
 	}
 
 	private fun items(): List<View> {
-		val workspace = root.findViewById<ViewGroup>(workspaceId) ?: return emptyList()
-		val origin = IntArray(2).also { root.getLocationOnScreen(it) }
-		val at = IntArray(2)
-		val centerX = origin[0] + root.width / 2f
+		itemBuffer.clear()
+		val workspace = root.findViewById<ViewGroup>(workspaceId) ?: return itemBuffer
+		root.getLocationOnScreen(rootLocation)
+		val centerX = rootLocation[0] + root.width / 2f
 		var currentPage: ViewGroup? = null
 		var currentDistance = Float.POSITIVE_INFINITY
 		for (i in 0 until workspace.childCount) {
 			val page = workspace.getChildAt(i) as? ViewGroup ?: continue
 			if (!page.isShown || page.width <= 0 || page.height <= 0) continue
-			page.getLocationOnScreen(at)
-			val distance = abs(at[0] + page.width / 2f - centerX)
+			page.getLocationOnScreen(pageLocation)
+			val distance = abs(pageLocation[0] + page.width / 2f - centerX)
 			if (distance < currentDistance) {
 				currentPage = page
 				currentDistance = distance
@@ -128,17 +137,16 @@ class PhysicsEngine(private val root: ViewGroup, private val workspaceId: Int) {
 			}
 			lastLoggedPage = null
 			lastLoggedItemCount = -1
-			return emptyList()
+			return itemBuffer
 		}
 		hasLoggedMissingPage = false
-		val found = ArrayList<View>()
-		collectItems(page, found)
-		if (page !== lastLoggedPage || found.size != lastLoggedItemCount) {
-			Log.i(GravityContract.TAG, "Workspace page ${page.javaClass.name}: ${found.size} physics items")
+		collectItems(page, itemBuffer)
+		if (page !== lastLoggedPage || itemBuffer.size != lastLoggedItemCount) {
+			Log.i(GravityContract.TAG, "Workspace page ${page.javaClass.name}: ${itemBuffer.size} physics items")
 			lastLoggedPage = page
-			lastLoggedItemCount = found.size
+			lastLoggedItemCount = itemBuffer.size
 		}
-		return found
+		return itemBuffer
 	}
 
 	private fun collectItems(group: ViewGroup, out: MutableList<View>) {
@@ -178,17 +186,18 @@ class PhysicsEngine(private val root: ViewGroup, private val workspaceId: Int) {
 
 	private fun sync() {
 		val current = items()
+		currentItems.clear()
+		currentItems.addAll(current)
 		val iterator = bodies.values.iterator()
 		while (iterator.hasNext()) {
 			val body = iterator.next()
-			if (body.view !in current) { reset(body); iterator.remove() }
+			if (body.view !in currentItems) { reset(body); iterator.remove() }
 		}
 		for (view in current) {
 			if (view in bodies) continue
 			unclip(view)
-			val origin = IntArray(2).also { root.getLocationOnScreen(it) }
-			val at = IntArray(2).also { view.getLocationOnScreen(it) }
-			bodies[view] = Body(view, at[0] - origin[0] - view.translationX, at[1] - origin[1] - view.translationY, bounds(view))
+			view.getLocationOnScreen(viewLocation)
+			bodies[view] = Body(view, viewLocation[0] - rootLocation[0] - view.translationX, viewLocation[1] - rootLocation[1] - view.translationY, bounds(view))
 		}
 		if (bodies.size != lastLoggedBodyCount) {
 			lastLoggedBodyCount = bodies.size
@@ -236,7 +245,9 @@ class PhysicsEngine(private val root: ViewGroup, private val workspaceId: Int) {
 			b.dx += b.vx * dt
 			b.dy += b.vy * dt
 		}
-		val list = bodies.values.toList()
+		bodyBuffer.clear()
+		bodyBuffer.addAll(bodies.values)
+		val list = bodyBuffer
 		repeat(4) {
 			for (i in list.indices) for (j in i + 1 until list.size) collide(list[i], list[j])
 			list.forEach { constrain(it) }

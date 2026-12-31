@@ -48,4 +48,20 @@ class GravityContractTest {
 		assertFalse(GravityContract.isMatchingRequest(42L, 43L))
 		assertFalse(GravityContract.isMatchingRequest(0L, 0L))
 	}
+
+	@Test
+	fun stateAcceptsUnsolicitedUpdatesAndOnlyCurrentQueryReplies() {
+		assertTrue(GravityContract.shouldApplyState(42L, 0L))
+		assertTrue(GravityContract.shouldApplyState(42L, 42L))
+		assertFalse(GravityContract.shouldApplyState(42L, 41L))
+		assertFalse(GravityContract.shouldApplyState(0L, 42L))
+	}
+
+	@Test
+	fun gestureDebounceDoesNotBlockTheFirstToggle() {
+		assertFalse(GravityContract.isWithinDebounce(100L, null, 1000L))
+		assertTrue(GravityContract.isWithinDebounce(1500L, 1000L, 1000L))
+		assertFalse(GravityContract.isWithinDebounce(2000L, 1000L, 1000L))
+		assertFalse(GravityContract.isWithinDebounce(900L, 1000L, 1000L))
+	}
 }

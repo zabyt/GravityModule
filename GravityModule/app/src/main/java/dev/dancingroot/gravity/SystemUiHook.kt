@@ -17,7 +17,7 @@ class SystemUiHook(private val module: XposedModule, private val loader: ClassLo
 	private var downX = 0f
 	private var downY = 0f
 	private val longPressMs = 650L
-	private var lastToggleAt = 0L
+	private var lastToggleAt: Long? = null
 
 	fun install() = runCatching {
 		val method = View::class.java.getDeclaredMethod("dispatchTouchEvent", MotionEvent::class.java)
@@ -42,8 +42,10 @@ class SystemUiHook(private val module: XposedModule, private val loader: ClassLo
 					pendingToggle = Runnable { pendingToggle = null; toggle(view) }.also { handler.postDelayed(it, longPressMs) }
 				}
 			MotionEvent.ACTION_MOVE -> {
-				val slop = android.view.ViewConfiguration.get(view.context).scaledTouchSlop
-				if (kotlin.math.abs(e.rawX - downX) > slop || kotlin.math.abs(e.rawY - downY) > slop) cancel()
+				if (pendingToggle != null) {
+					val slop = android.view.ViewConfiguration.get(view.context).scaledTouchSlop
+					if (GesturePolicy.exceedsTouchSlop(e.rawX - downX, e.rawY - downY, slop)) cancel()
+				}
 			}
 			MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> cancel()
 		}
@@ -56,7 +58,7 @@ class SystemUiHook(private val module: XposedModule, private val loader: ClassLo
 
 	private fun toggle(view: View) {
 		val now = SystemClock.uptimeMillis()
-		if (now - lastToggleAt < 1000L) return
+		if (GravityContract.isWithinDebounce(now, lastToggleAt, 1000L)) return
 		lastToggleAt = now
 		val context = view.context
 		context.getSystemService(Vibrator::class.java)?.vibrate(

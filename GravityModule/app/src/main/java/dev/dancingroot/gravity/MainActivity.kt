@@ -48,6 +48,7 @@ class MainActivity : Activity() {
 				!GravityContract.isAuthorizedLauncherSender(sentFromPackage) ||
 				!intent.getBooleanExtra(GravityContract.EXTRA_HOOK_RESPONDED, false)) return
 			val requestId = intent.getLongExtra(GravityContract.EXTRA_REQUEST_ID, 0L)
+			if (!GravityContract.shouldApplyState(activeCheckId, requestId)) return
 			enabled = intent.getBooleanExtra(GravityContract.EXTRA_ENABLED, false)
 			updateStatus()
 			if (!GravityContract.isMatchingRequest(activeCheckId, requestId)) return

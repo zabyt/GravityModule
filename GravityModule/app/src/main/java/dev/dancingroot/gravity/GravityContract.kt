@@ -25,6 +25,11 @@ object GravityContract {
 	fun isAuthorizedLauncherSender(sender: String?) = sender != null && sender in LauncherPackages
 	fun shouldPreserveGravityState(isChangingConfigurations: Boolean) = isChangingConfigurations
 	fun isMatchingRequest(expected: Long, actual: Long) = expected != 0L && expected == actual
+	fun shouldApplyState(activeRequestId: Long, stateRequestId: Long) =
+		stateRequestId == 0L || isMatchingRequest(activeRequestId, stateRequestId)
+
+	fun isWithinDebounce(now: Long, previous: Long?, debounceMs: Long) =
+		previous != null && now >= previous && now - previous < debounceMs
 
 	// The launcher owns the state: senders only ask it to toggle or report.
 	fun sendToLauncher(context: Context, action: String, requestId: Long? = null) {

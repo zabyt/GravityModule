@@ -197,10 +197,7 @@ private class GravityController(
 				?: sensors?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
 				?: sensors?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
 			if (sensor == null) {
-				running = false
-				Controller.wanted = false
-				module.log(Log.WARN, GravityContract.TAG, "Gravity and accelerometer sensors unavailable")
-				engine.pause()
+				disableForUnavailableSensor("Gravity, accelerometer, and rotation-vector sensors unavailable")
 				return
 			}
 			gravitySensor = sensor
@@ -208,11 +205,7 @@ private class GravityController(
 			neutralY = null
 			loggedFirstSensorEvent = false
 			if (sensors?.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME) != true) {
-				running = false
-				gravitySensor = null
-				Controller.wanted = false
-				module.log(Log.ERROR, GravityContract.TAG, "Failed to register ${sensor.name}")
-				engine.pause()
+				disableForUnavailableSensor("Failed to register ${sensor.name}")
 				return
 			}
 			module.log(Log.INFO, GravityContract.TAG, "Using motion sensor ${sensor.name} (${sensor.type})")
@@ -223,6 +216,18 @@ private class GravityController(
 			neutralX = null
 			neutralY = null
 			if (Controller.wanted) engine.pause() else engine.restore()
+		}
+	}
+
+	private fun disableForUnavailableSensor(message: String) {
+		val wasWanted = Controller.wanted
+		running = false
+		gravitySensor = null
+		Controller.wanted = false
+		engine.restore()
+		module.log(Log.ERROR, GravityContract.TAG, message)
+		if (wasWanted) {
+			GravityContract.sendStateToModule(activity.applicationContext, false, 0L)
 		}
 	}
 

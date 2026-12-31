@@ -10,8 +10,8 @@ android {
 		applicationId = "dev.dancingroot.gravity"
 		minSdk = 34
 		targetSdk = 35
-		versionCode = 2
-		versionName = "0.0.3-beta"
+		versionCode = 3
+		versionName = "0.0.4-beta"
 	}
 
 	buildFeatures { buildConfig = true }
