@@ -64,7 +64,7 @@ class SystemUiHook(private val module: XposedModule, private val loader: ClassLo
 		context.getSystemService(Vibrator::class.java)?.vibrate(
 			VibrationEffect.createOneShot(80L, VibrationEffect.DEFAULT_AMPLITUDE)
 		)
-		GravityContract.sendToLauncher(context, GravityContract.ACTION_TOGGLE)
+		GravityContract.sendToLauncher(context, GravityContract.ACTION_SYSTEM_UI_TOGGLE)
 	}
 
 	private fun isBatteryView(view: View, event: MotionEvent): Boolean {

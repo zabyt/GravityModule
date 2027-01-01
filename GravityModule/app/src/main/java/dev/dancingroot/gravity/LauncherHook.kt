@@ -142,8 +142,8 @@ private class GravityController(
 
 	private val controlReceiver = object : BroadcastReceiver() {
 		override fun onReceive(context: Context, intent: Intent) {
-			if (!GravityContract.isAuthorizedControlSender(sentFromPackage)) {
-				module.log(Log.WARN, GravityContract.TAG, "Rejected control sender $sentFromPackage")
+			if (!GravityContract.isAuthorizedControlSender(intent.action, sentFromPackage)) {
+				module.log(Log.WARN, GravityContract.TAG, "Rejected control sender $sentFromPackage for action ${intent.action}")
 				return
 			}
 			module.log(Log.INFO, GravityContract.TAG,
@@ -163,6 +163,12 @@ private class GravityController(
 	private fun handleControl(context: Context, intent: Intent) {
 		when (intent.action) {
 			GravityContract.ACTION_TOGGLE, GravityContract.ACTION_SYSTEM_UI_TOGGLE -> {
+				val requestId = intent.getLongExtra(GravityContract.EXTRA_REQUEST_ID, 0L)
+				if (!GravityContract.shouldAllowGravityToggle(resumed, Controller.wanted)) {
+					module.log(Log.INFO, GravityContract.TAG, "Ignoring gravity activation while launcher home is not resumed")
+					GravityContract.sendStateToModule(context, Controller.wanted, requestId)
+					return
+				}
 				Controller.wanted = !Controller.wanted
 				update()
 			}

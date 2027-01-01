@@ -13,6 +13,16 @@ class GravityContractTest {
 	}
 
 	@Test
+	fun controlActionOnlyAcceptsItsExpectedSender() {
+		assertTrue(GravityContract.isAuthorizedControlSender(GravityContract.ACTION_TOGGLE, GravityContract.MODULE_PACKAGE))
+		assertFalse(GravityContract.isAuthorizedControlSender(GravityContract.ACTION_TOGGLE, GravityContract.SYSTEM_UI_PACKAGE))
+		assertTrue(GravityContract.isAuthorizedControlSender(GravityContract.ACTION_SYSTEM_UI_TOGGLE, GravityContract.SYSTEM_UI_PACKAGE))
+		assertFalse(GravityContract.isAuthorizedControlSender(GravityContract.ACTION_SYSTEM_UI_TOGGLE, GravityContract.MODULE_PACKAGE))
+		assertFalse(GravityContract.isAuthorizedControlSender("dev.dancingroot.gravity.action.UNKNOWN", GravityContract.MODULE_PACKAGE))
+		assertFalse(GravityContract.isAuthorizedControlSender(null, GravityContract.MODULE_PACKAGE))
+	}
+
+	@Test
 	fun systemUiControlOnlyAcceptsSystemUiIdentity() {
 		assertTrue(GravityContract.isAuthorizedSystemUiSender(GravityContract.SYSTEM_UI_PACKAGE))
 		assertFalse(GravityContract.isAuthorizedSystemUiSender(null))
@@ -34,6 +44,14 @@ class GravityContractTest {
 		}
 		assertFalse(GravityContract.isAuthorizedLauncherSender(null))
 		assertFalse(GravityContract.isAuthorizedLauncherSender("com.example.other"))
+	}
+
+	@Test
+	fun gravityCanOnlyBeActivatedFromHomeButCanBeDisabledElsewhere() {
+		assertFalse(GravityContract.shouldAllowGravityToggle(false, false))
+		assertTrue(GravityContract.shouldAllowGravityToggle(true, false))
+		assertTrue(GravityContract.shouldAllowGravityToggle(true, true))
+		assertTrue(GravityContract.shouldAllowGravityToggle(false, true))
 	}
 
 	@Test

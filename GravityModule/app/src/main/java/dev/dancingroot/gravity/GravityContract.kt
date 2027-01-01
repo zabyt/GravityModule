@@ -22,11 +22,18 @@ object GravityContract {
 	fun isAuthorizedSystemUiSender(sender: String?) = sender == SYSTEM_UI_PACKAGE
 	fun isAuthorizedControlSender(sender: String?) =
 		isAuthorizedModuleSender(sender) || isAuthorizedSystemUiSender(sender)
+	fun isAuthorizedControlSender(action: String?, sender: String?) = when (action) {
+		ACTION_TOGGLE -> isAuthorizedModuleSender(sender)
+		ACTION_SYSTEM_UI_TOGGLE -> isAuthorizedSystemUiSender(sender)
+		else -> false
+	}
 	fun isAuthorizedLauncherSender(sender: String?) = sender != null && sender in LauncherPackages
 	fun shouldPreserveGravityState(isChangingConfigurations: Boolean) = isChangingConfigurations
 	fun isMatchingRequest(expected: Long, actual: Long) = expected != 0L && expected == actual
 	fun shouldApplyState(activeRequestId: Long, stateRequestId: Long) =
 		stateRequestId == 0L || isMatchingRequest(activeRequestId, stateRequestId)
+	fun shouldAllowGravityToggle(isHomeScreenResumed: Boolean, currentlyEnabled: Boolean) =
+		isHomeScreenResumed || currentlyEnabled
 
 	fun isWithinDebounce(now: Long, previous: Long?, debounceMs: Long) =
 		previous != null && now >= previous && now - previous < debounceMs
