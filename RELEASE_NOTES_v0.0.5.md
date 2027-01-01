@@ -15,7 +15,7 @@ It is still beta/testing software, not a production-ready 1.0 release. The attac
 
 - 16 Gradle unit tests passed.
 - Android `lintDebug` and `assembleDebug` succeeded.
-- Debug APK smoke-tested on OPPO CPH2795, ColorOS build `CPH2795_17.0.0.110(EX01)`, Android 17/API 37; launcher `com.android.launcher` 17.3.12; System UI 17.99.02; Vector Manager 2.2.
+- Debug APK smoke-tested on OnePlus CPH2795, ColorOS build `CPH2795_17.0.0.110(EX01)`, Android 17/API 37; launcher `com.android.launcher` 17.3.12; System UI 17.99.02; Vector Manager 2.2.
 - Device logs showed launcher hook query response, System UI toggle requests accepted, gravity sensor selected, 11 workspace items discovered, and Gravity enabled/disabled.
 - Full reboot/module-disable recovery, visual layout restoration, accessibility checks, and broader device compatibility have not been verified. Back up the launcher layout before testing.
 
